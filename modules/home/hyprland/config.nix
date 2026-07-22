@@ -52,8 +52,8 @@ in
 
       general = {
         layout = "dwindle";
-        gaps_in = 6;
-        gaps_out = 12;
+        gaps_in = 3;
+        gaps_out = 6;
         border_size = 2;
         "col.active_border" = "rgb(98971A) rgb(CC241D) 45deg";
         "col.inactive_border" = "0x00000000";
@@ -327,7 +327,7 @@ in
 
       monitor = [
         "eDP-1,preferred,auto,1"
-        ",preferred,auto-center-up,1"
+        ",preferred,auto-center-up,0.8"
       ];
 
       xwayland = {
