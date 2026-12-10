@@ -19,7 +19,7 @@
 		(lib.lowPrio (rizin.withPlugins (ps: with ps; [ rz-ghidra ])))
 		(cutter.withPlugins (ps: with ps; [ rz-ghidra ]))
 		pkg-config
-		vim
+		chromium
 
     ## Office
     libreoffice
@@ -29,8 +29,7 @@
     dconf-editor
     gnome-disk-utility
     strawberry
-
-		vimgolf
+		squishyball
 		graphviz
 
     ## Communication

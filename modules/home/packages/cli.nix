@@ -24,6 +24,7 @@
     hyperfine # benchmarking tool
     ngrok # secure tunneling to localhost
     pastel # cli to manipulate colors
+    poppler-utils # pdf text extraction and page rendering
     swappy # snapshot editing tool
     tdf # cli pdf viewer
     tokei # project line counter

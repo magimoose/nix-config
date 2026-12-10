@@ -1,338 +1,521 @@
-{ ... }:
+{ lib, ... }:
 let
+  inherit (lib.generators) mkLuaInline;
+
   browser = "firefox";
   terminal = "kitty";
   laptopMonitor = "eDP-1";
   externalMonitor = "DP-2";
+
+  mainMod = "SUPER";
+
+  # A Lua string literal. JSON string escaping is valid Lua escaping here.
+  str = builtins.toJSON;
+
+  # One `hl.bind(keys, dispatcher)` call. `dispatcher` is raw Lua text, so it
+  # goes through mkLuaInline instead of being quoted as a string.
+  bind = keys: dispatcher: {
+    _args = [
+      keys
+      (mkLuaInline dispatcher)
+    ];
+  };
+
+  # Dispatchers used by more than one bind.
+  exec = cmd: "hl.dsp.exec_cmd(${str cmd})";
+  execRule = cmd: rule: "hl.dsp.exec_cmd(${str cmd}, ${rule})";
+  focusWorkspace = ws: "hl.dsp.focus({ workspace = ${str ws} })";
+
+  # Every direction is bound on both the arrow key and the vim key.
+  # `dx` and `dy` are the pixel steps for resize and move.
+  directions = [
+    {
+      keys = [
+        "left"
+        "h"
+      ];
+      dir = "left";
+      dx = -80;
+      dy = 0;
+    }
+    {
+      keys = [
+        "right"
+        "l"
+      ];
+      dir = "right";
+      dx = 80;
+      dy = 0;
+    }
+    {
+      keys = [
+        "up"
+        "k"
+      ];
+      dir = "up";
+      dx = 0;
+      dy = -80;
+    }
+    {
+      keys = [
+        "down"
+        "j"
+      ];
+      dir = "down";
+      dx = 0;
+      dy = 80;
+    }
+  ];
+
+  # Bind one dispatcher on every direction key, under the given modifiers.
+  directionBinds =
+    mods: dispatcher:
+    lib.concatMap (
+      d: map (key: bind "${mods} + ${key}" (dispatcher d)) d.keys
+    ) directions;
+
+  # Workspace 1 to 10 on the dvorak-programmer number row.
+  workspaceKeys = [
+    "ampersand"
+    "bracketleft"
+    "braceleft"
+    "braceright"
+    "parenleft"
+    "equal"
+    "asterisk"
+    "parenright"
+    "plus"
+    "bracketright"
+  ];
+
+  workspaceBinds = lib.imap1 (
+    index: key: bind "${mainMod} + ${key}" (focusWorkspace (toString index))
+  ) workspaceKeys;
+
+  # The same keys with SHIFT move the window without following it.
+  moveToWorkspaceBinds = lib.imap1 (
+    index: key:
+    bind "${mainMod} + SHIFT + ${key}" "hl.dsp.window.move({ workspace = ${toString index}, follow = false })"
+  ) workspaceKeys;
+
+  # Commands to run once, when Hyprland starts. Each entry is the Lua text of
+  # one statement inside the `hyprland.start` handler.
+  startup = [
+    "hl.exec_cmd(${str "dbus-update-activation-environment --all --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"})"
+    "hl.exec_cmd(${str "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"})"
+
+    "hl.exec_cmd(${str "nm-applet &"})"
+    "hl.exec_cmd(${str "poweralertd &"})"
+    "hl.exec_cmd(${str "wl-clip-persist --clipboard both &"})"
+    "hl.exec_cmd(${str "wl-paste --watch cliphist store &"})"
+    # waybar is toggled with mainMod SHIFT + B
+    "hl.exec_cmd(${str "swaync &"})"
+    "hl.exec_cmd(${str "vicinae server &"})"
+    "hl.exec_cmd(${str "hyprctl setcursor Bibata-Modern-Ice 24 &"})"
+    "hl.exec_cmd(${str "swww-daemon &"})"
+    "hl.exec_cmd(${str "power-mode auto &"})"
+
+    "hl.exec_cmd(${str "hyprlock"})"
+
+    "hl.exec_cmd(${str "track-editor-dir &"})"
+    "hl.exec_cmd(${str "claude-linear-watch &"})"
+    "hl.exec_cmd(${str "handle-monitor-connect &"})"
+
+    ''hl.exec_cmd(${str browser}, { workspace = "1 silent" })''
+    ''hl.exec_cmd(${str terminal}, { workspace = "2 silent" })''
+  ];
+
+  startupBody = lib.concatMapStringsSep "\n" (
+    statement: "  " + statement
+  ) startup;
 in
 {
   wayland.windowManager.hyprland = {
     settings = {
-      "$mainMod" = "SUPER";
-
-      # autostart
-      exec-once = [
-        # "hash dbus-update-activation-environment 2>/dev/null"
-        "dbus-update-activation-environment --all --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"
-        "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"
-
-        "nm-applet &"
-        "poweralertd &"
-        "wl-clip-persist --clipboard both &"
-        "wl-paste --watch cliphist store &"
-        # "waybar &" # toggled via $mainMod SHIFT, B
-        "swaync &"
-        "vicinae server &"
-        "hyprctl setcursor Bibata-Modern-Ice 24 &"
-        "swww-daemon &"
-        "power-mode auto &"
-
-        "hyprlock"
-
-        "track-editor-dir &"
-        "handle-monitor-connect &"
-
-        "[workspace 1 silent] ${browser}"
-        "[workspace 2 silent] ${terminal}"
+      # Animation curves. Home Manager writes every `curve` entry before the
+      # rest of the config, so the animations below can name them.
+      curve = [
+        {
+          _args = [
+            "fluent_decel"
+            {
+              type = "bezier";
+              points = [
+                [
+                  0
+                  0.2
+                ]
+                [
+                  0.4
+                  1
+                ]
+              ];
+            }
+          ];
+        }
+        {
+          _args = [
+            "easeOutCirc"
+            {
+              type = "bezier";
+              points = [
+                [
+                  0
+                  0.55
+                ]
+                [
+                  0.45
+                  1
+                ]
+              ];
+            }
+          ];
+        }
+        {
+          _args = [
+            "easeOutCubic"
+            {
+              type = "bezier";
+              points = [
+                [
+                  0.33
+                  1
+                ]
+                [
+                  0.68
+                  1
+                ]
+              ];
+            }
+          ];
+        }
+        {
+          _args = [
+            "fade_curve"
+            {
+              type = "bezier";
+              points = [
+                [
+                  0
+                  0.55
+                ]
+                [
+                  0.45
+                  1
+                ]
+              ];
+            }
+          ];
+        }
       ];
 
-      input = {
-        kb_layout = "us(dvp),fi";
-        kb_options = "grp:ctrl_space_toggle";
-        numlock_by_default = true;
-        repeat_delay = 300;
-        follow_mouse = 0;
-        float_switch_override_focus = 0;
-        mouse_refocus = 0;
-        sensitivity = 0;
-        touchpad = {
-          natural_scroll = true;
-        };
-      };
-
-      general = {
-        layout = "dwindle";
-        gaps_in = 3;
-        gaps_out = 6;
-        border_size = 2;
-        "col.active_border" = "rgb(98971A) rgb(CC241D) 45deg";
-        "col.inactive_border" = "0x00000000";
-        # border_part_of_window = false;
-      };
-
-      misc = {
-        disable_autoreload = true;
-        disable_hyprland_logo = true;
-        always_follow_on_dnd = true;
-        layers_hog_keyboard_focus = true;
-        animate_manual_resizes = false;
-        enable_swallow = true;
-        focus_on_activate = true;
-        middle_click_paste = false;
-      };
-
-      dwindle = {
-        force_split = 2;
-        special_scale_factor = 1.0;
-        split_width_multiplier = 1.0;
-        use_active_for_splits = true;
-        preserve_split = "yes";
-      };
-
-      master = {
-        new_status = "master";
-        special_scale_factor = 1;
-      };
-
-      decoration = {
-        rounding = 0;
-        # active_opacity = 0.90;
-        # inactive_opacity = 0.90;
-        # fullscreen_opacity = 1.0;
-
-        blur = {
+      animation = [
+        # Windows
+        {
+          leaf = "windowsIn";
+          enabled = false;
+        } # window open
+        {
+          leaf = "windowsOut";
+          enabled = false;
+        } # window close
+        {
+          leaf = "windowsMove";
           enabled = true;
-          size = 3;
-          passes = 2;
-          brightness = 1;
-          contrast = 1.4;
-          ignore_opacity = true;
-          noise = 0;
-          new_optimizations = true;
-          xray = true;
-        };
+          speed = 2;
+          bezier = "fluent_decel";
+          style = "slide";
+        } # moving, dragging, resizing
 
-        shadow = {
+        # Fade
+        {
+          leaf = "fadeIn";
           enabled = true;
+          speed = 3;
+          bezier = "fade_curve";
+        } # layers and windows
+        {
+          leaf = "fadeOut";
+          enabled = true;
+          speed = 3;
+          bezier = "fade_curve";
+        }
+        {
+          leaf = "fadeSwitch";
+          enabled = false;
+        } # active window change
+        {
+          leaf = "fadeShadow";
+          enabled = true;
+          speed = 10;
+          bezier = "easeOutCirc";
+        }
+        {
+          leaf = "fadeDim";
+          enabled = true;
+          speed = 4;
+          bezier = "fluent_decel";
+        } # dimming of inactive windows
 
-          offset = "0 2";
-          range = 20;
-          render_power = 3;
-          color = "rgba(00000055)";
+        {
+          leaf = "workspaces";
+          enabled = true;
+          speed = 4;
+          bezier = "easeOutCubic";
+          style = "fade";
+        }
+      ];
+
+      config = {
+        input = {
+          kb_layout = "us(dvp),fi";
+          kb_options = "grp:ctrl_space_toggle";
+          numlock_by_default = true;
+          repeat_delay = 300;
+          follow_mouse = 0;
+          float_switch_override_focus = 0;
+          mouse_refocus = false;
+          sensitivity = 0;
+          touchpad = {
+            natural_scroll = true;
+          };
+        };
+
+        general = {
+          layout = "dwindle";
+          gaps_in = 3;
+          gaps_out = 6;
+          border_size = 2;
+          col = {
+            active_border = {
+              colors = [
+                "rgb(98971A)"
+                "rgb(CC241D)"
+              ];
+              angle = 45;
+            };
+            inactive_border = "rgba(00000000)";
+          };
+        };
+
+        misc = {
+          disable_autoreload = true;
+          disable_hyprland_logo = true;
+          always_follow_on_dnd = true;
+          layers_hog_keyboard_focus = true;
+          animate_manual_resizes = false;
+          enable_swallow = true;
+          focus_on_activate = true;
+          middle_click_paste = false;
+        };
+
+        dwindle = {
+          force_split = 2;
+          special_scale_factor = 1.0;
+          split_width_multiplier = 1.0;
+          use_active_for_splits = true;
+          preserve_split = true;
+        };
+
+        master = {
+          new_status = "master";
+          special_scale_factor = 1;
+        };
+
+        decoration = {
+          rounding = 0;
+
+          blur = {
+            enabled = true;
+            size = 3;
+            passes = 2;
+            brightness = 1;
+            contrast = 1.4;
+            ignore_opacity = true;
+            noise = 0;
+            new_optimizations = true;
+            xray = true;
+          };
+
+          shadow = {
+            enabled = true;
+
+            offset = "0 2";
+            range = 20;
+            render_power = 3;
+            color = "rgba(00000055)";
+          };
+        };
+
+        animations = {
+          enabled = true;
+        };
+
+        binds = {
+          movefocus_cycles_fullscreen = true;
+        };
+
+        xwayland = {
+          force_zero_scaling = true;
         };
       };
 
-      animations = {
-        enabled = true;
+      monitor = [
+        {
+          output = laptopMonitor;
+          mode = "preferred";
+          position = "auto";
+          scale = 1;
+        }
+        {
+          output = "";
+          mode = "preferred";
+          position = "auto-center-up";
+          scale = 0.8;
+        }
+      ];
 
-        bezier = [
-          "fluent_decel, 0, 0.2, 0.4, 1"
-          "easeOutCirc, 0, 0.55, 0.45, 1"
-          "easeOutCubic, 0.33, 1, 0.68, 1"
-          "fade_curve, 0, 0.55, 0.45, 1"
-        ];
+      workspace_rule = [
+        # No gaps when only one window is on the workspace
+        {
+          workspace = "w[t1]";
+          gaps_out = 0;
+          gaps_in = 0;
+        }
+        {
+          workspace = "w[tg1]";
+          gaps_out = 0;
+          gaps_in = 0;
+        }
+        {
+          workspace = "f[1]";
+          gaps_out = 0;
+          gaps_in = 0;
+        }
 
-        animation = [
-          # name, enable, speed, curve, style
-
-          # Windows
-          "windowsIn,   0, 4, easeOutCubic,  popin 20%" # window open
-          "windowsOut,  0, 4, fluent_decel,  popin 80%" # window close.
-          "windowsMove, 1, 2, fluent_decel, slide" # everything in between, moving, dragging, resizing.
-
-          # Fade
-          "fadeIn,      1, 3,   fade_curve" # fade in (open) -> layers and windows
-          "fadeOut,     1, 3,   fade_curve" # fade out (close) -> layers and windows
-          "fadeSwitch,  0, 1,   easeOutCirc" # fade on changing activewindow and its opacity
-          "fadeShadow,  1, 10,  easeOutCirc" # fade on changing activewindow for shadows
-          "fadeDim,     1, 4,   fluent_decel" # the easing of the dimming of inactive windows
-          # "border,      1, 2.7, easeOutCirc"  # for animating the border's color switch speed
-          # "borderangle, 1, 30,  fluent_decel, once" # for animating the border's gradient angle - styles: once (default), loop
-          "workspaces,  1, 4,   easeOutCubic, fade" # styles: slide, slidevert, fade, slidefade, slidefadevert
-        ];
-      };
-
-      binds = {
-        movefocus_cycles_fullscreen = false;
-      };
+        # Workspace 1 belongs to the laptop, the rest to the external monitor
+        {
+          workspace = "1";
+          monitor = laptopMonitor;
+          default = true;
+        }
+        {
+          workspace = "2";
+          monitor = externalMonitor;
+          default = true;
+        }
+      ]
+      ++ map (index: {
+        workspace = toString index;
+        monitor = externalMonitor;
+      }) (lib.range 3 10);
 
       bind = [
         # show keybinds list
-        "$mainMod, F1, exec, show-keybinds"
+        (bind "${mainMod} + F1" (exec "show-keybinds"))
 
         # keybindings
-        "$mainMod, Return, exec, ${terminal}"
-        "$mainMod, T, exec, terminal-editor-dir"
-        "ALT, T, exec, [float; size 1111 700] ${terminal}"
-        "$mainMod SHIFT, T, exec, [fullscreen] ${terminal}"
-        "$mainMod, B, exec, [workspace 1 silent] ${browser}"
-        "$mainMod, Q, killactive,"
-        "$mainMod, F, fullscreen, 1"
-        "$mainMod SHIFT, F, fullscreen, 1"
-        "$mainMod, Space, exec, toggle-float"
-        "$mainMod, D, exec, vicinae vicinae://toggle"
-        "$mainMod SHIFT, D, exec, webcord --enable-features=UseOzonePlatform --ozone-platform=wayland"
-        "$mainMod SHIFT, S, exec, hyprctl dispatch exec '[workspace 5 silent] SoundWireServer'"
-        "$mainMod, Escape, exec, swaylock"
-        "ALT, Escape, exec, hyprlock"
-        "$mainMod SHIFT, Escape, exec, power-menu"
-        "$mainMod, P, pseudo,"
-        "$mainMod, X, layoutmsg, togglesplit"
-        "$mainMod, E, exec, nemo"
-        "ALT, E, exec, hyprctl dispatch exec '[float; size 1111 700] nemo'"
-        "$mainMod SHIFT, B, exec, toggle-waybar"
-        "$mainMod, C ,exec, hyprpicker -a"
-        "$mainMod SHIFT, P, exec, power-mode toggle"
-        "$mainMod, W,exec, wallpaper-picker"
-        "$mainMod SHIFT, W,exec, hyprctl dispatch exec '[float; size 925 615] waypaper'"
-        "$mainMod, N, exec, swaync-client -t -sw"
-        "CTRL SHIFT, Escape, exec, hyprctl dispatch exec '[workspace 9] missioncenter'"
-        # "$mainMod, equal, exec, woomer"
-        # "$mainMod SHIFT, W, exec, vm-start"
+        (bind "${mainMod} + Return" (exec terminal))
+        (bind "${mainMod} + T" (exec "terminal-editor-dir"))
+        (bind "ALT + T" (execRule terminal ''{ float = true, size = "1111 700" }''))
+        (bind "${mainMod} + SHIFT + T" (execRule terminal "{ fullscreen = true }"))
+        (bind "${mainMod} + B" (execRule browser ''{ workspace = "1 silent" }''))
+        (bind "${mainMod} + Q" "hl.dsp.window.close()")
+        (bind "${mainMod} + F" ''hl.dsp.window.fullscreen({ mode = "maximized" })'')
+        (bind "${mainMod} + SHIFT + F" ''hl.dsp.window.fullscreen({ mode = "maximized" })'')
+        (bind "${mainMod} + Space" (exec "toggle-float"))
+        (bind "${mainMod} + D" (exec "vicinae vicinae://toggle"))
+        (bind "${mainMod} + SHIFT + D" (
+          exec "webcord --enable-features=UseOzonePlatform --ozone-platform=wayland"
+        ))
+        (bind "${mainMod} + SHIFT + S" (
+          execRule "SoundWireServer" ''{ workspace = "5 silent" }''
+        ))
+        (bind "${mainMod} + Escape" (exec "swaylock"))
+        (bind "ALT + Escape" (exec "hyprlock"))
+        (bind "${mainMod} + SHIFT + Escape" (exec "power-menu"))
+        (bind "${mainMod} + P" "hl.dsp.window.pseudo()")
+        (bind "${mainMod} + X" ''hl.dsp.layout("togglesplit")'')
+        (bind "${mainMod} + E" (exec "nemo"))
+        (bind "ALT + E" (execRule "nemo" ''{ float = true, size = "1111 700" }''))
+        (bind "${mainMod} + SHIFT + B" (exec "toggle-waybar"))
+        (bind "${mainMod} + C" (exec "hyprpicker -a"))
+        (bind "${mainMod} + SHIFT + C" (exec "claude-linear"))
+        (bind "${mainMod} + CTRL + D" (
+          exec "docker ps -aq | xargs -r docker rm -f && notify-send 'Docker' 'Removed all containers' || notify-send -u critical 'Docker' 'Container removal failed'"
+        ))
+        (bind "${mainMod} + SHIFT + P" (exec "power-mode toggle"))
+        (bind "${mainMod} + W" (exec "wallpaper-picker"))
+        (bind "${mainMod} + SHIFT + W" (
+          execRule "waypaper" ''{ float = true, size = "925 615" }''
+        ))
+        (bind "${mainMod} + N" (exec "swaync-client -t -sw"))
+        (bind "CTRL + SHIFT + Escape" (
+          execRule "missioncenter" ''{ workspace = "9" }''
+        ))
 
         # screenshot
-        ",Print, exec, screenshot --copy"
-        "$mainMod, Print, exec, screenshot --save"
-        "$mainMod SHIFT, Print, exec, screenshot --swappy"
+        (bind "Print" (exec "screenshot --copy"))
+        (bind "${mainMod} + Print" (exec "screenshot --save"))
+        (bind "${mainMod} + SHIFT + Print" (exec "screenshot --swappy"))
 
-        # switch focus
-        "$mainMod, left,  movefocus, l"
-        "$mainMod, right, movefocus, r"
-        "$mainMod, up,    movefocus, u"
-        "$mainMod, down,  movefocus, d"
-        "$mainMod, h, movefocus, l"
-        "$mainMod, j, movefocus, d"
-        "$mainMod, k, movefocus, u"
-        "$mainMod, l, movefocus, r"
+        # focus floating or tiled windows
+        (bind "CTRL + ALT + up" ''hl.dsp.focus({ window = "floating" })'')
+        (bind "CTRL + ALT + down" ''hl.dsp.focus({ window = "tiled" })'')
 
-        "$mainMod, left,  alterzorder, top"
-        "$mainMod, right, alterzorder, top"
-        "$mainMod, up,    alterzorder, top"
-        "$mainMod, down,  alterzorder, top"
-        "$mainMod, h, alterzorder, top"
-        "$mainMod, j, alterzorder, top"
-        "$mainMod, k, alterzorder, top"
-        "$mainMod, l, alterzorder, top"
-
-        "CTRL ALT, up, exec, hyprctl dispatch focuswindow floating"
-        "CTRL ALT, down, exec, hyprctl dispatch focuswindow tiled"
-
-        # switch workspace
-        "$mainMod, ampersand, workspace, 1"
-        "$mainMod, bracketleft, workspace, 2"
-        "$mainMod, braceleft, workspace, 3"
-        "$mainMod, braceright, workspace, 4"
-        "$mainMod, parenleft, workspace, 5"
-        "$mainMod, equal, workspace, 6"
-        "$mainMod, asterisk, workspace, 7"
-        "$mainMod, parenright, workspace, 8"
-        "$mainMod, plus, workspace, 9"
-        "$mainMod, bracketright, workspace, 10"
-
-        # same as above, but switch to the workspace
-        "$mainMod SHIFT, ampersand, movetoworkspacesilent, 1" # movetoworkspacesilent
-        "$mainMod SHIFT, bracketleft, movetoworkspacesilent, 2"
-        "$mainMod SHIFT, braceleft, movetoworkspacesilent, 3"
-        "$mainMod SHIFT, braceright, movetoworkspacesilent, 4"
-        "$mainMod SHIFT, parenleft, movetoworkspacesilent, 5"
-        "$mainMod SHIFT, equal, movetoworkspacesilent, 6"
-        "$mainMod SHIFT, asterisk, movetoworkspacesilent, 7"
-        "$mainMod SHIFT, parenright, movetoworkspacesilent, 8"
-        "$mainMod SHIFT, plus, movetoworkspacesilent, 9"
-        "$mainMod SHIFT, bracketright, movetoworkspacesilent, 10"
-        "$mainMod CTRL, c, movetoworkspace, empty"
-
-        # window control
-        "$mainMod SHIFT, left, movewindow, l"
-        "$mainMod SHIFT, right, movewindow, r"
-        "$mainMod SHIFT, up, movewindow, u"
-        "$mainMod SHIFT, down, movewindow, d"
-        "$mainMod SHIFT, h, movewindow, l"
-        "$mainMod SHIFT, j, movewindow, d"
-        "$mainMod SHIFT, k, movewindow, u"
-        "$mainMod SHIFT, l, movewindow, r"
-
-        "$mainMod CTRL, left, resizeactive, -80 0"
-        "$mainMod CTRL, right, resizeactive, 80 0"
-        "$mainMod CTRL, up, resizeactive, 0 -80"
-        "$mainMod CTRL, down, resizeactive, 0 80"
-        "$mainMod CTRL, h, resizeactive, -80 0"
-        "$mainMod CTRL, j, resizeactive, 0 80"
-        "$mainMod CTRL, k, resizeactive, 0 -80"
-        "$mainMod CTRL, l, resizeactive, 80 0"
-
-        "$mainMod ALT, left, moveactive,  -80 0"
-        "$mainMod ALT, right, moveactive, 80 0"
-        "$mainMod ALT, up, moveactive, 0 -80"
-        "$mainMod ALT, down, moveactive, 0 80"
-        "$mainMod ALT, h, moveactive,  -80 0"
-        "$mainMod ALT, j, moveactive, 0 80"
-        "$mainMod ALT, k, moveactive, 0 -80"
-        "$mainMod ALT, l, moveactive, 80 0"
+        (bind "${mainMod} + CTRL + c" ''hl.dsp.window.move({ workspace = "empty" })'')
 
         # media and volume controls
-        # ",XF86AudioMute,exec, pamixer -t"
-        ",XF86AudioPlay,exec, playerctl play-pause"
-        ",XF86AudioNext,exec, playerctl next"
-        ",XF86AudioPrev,exec, playerctl previous"
-        ",XF86AudioStop,exec, playerctl stop"
+        (bind "XF86AudioPlay" (exec "playerctl play-pause"))
+        (bind "XF86AudioNext" (exec "playerctl next"))
+        (bind "XF86AudioPrev" (exec "playerctl previous"))
+        (bind "XF86AudioStop" (exec "playerctl stop"))
 
-        "$mainMod, mouse_down, workspace, e-1"
-        "$mainMod, mouse_up, workspace, e+1"
+        (bind "${mainMod} + mouse_down" (focusWorkspace "e-1"))
+        (bind "${mainMod} + mouse_up" (focusWorkspace "e+1"))
 
         # clipboard manager
-        "$mainMod, V, exec, vicinae vicinae://extensions/vicinae/clipboard/history"
+        (bind "${mainMod} + V" (
+          exec "vicinae vicinae://extensions/vicinae/clipboard/history"
+        ))
+
+        # mouse binding
+        (bind "${mainMod} + mouse:272" "hl.dsp.window.drag()")
+        (bind "${mainMod} + mouse:273" "hl.dsp.window.resize()")
+      ]
+      # switch focus, and raise the focused window above its neighbours
+      ++ directionBinds mainMod (d: "hl.dsp.focus({ direction = ${str d.dir} })")
+      ++ directionBinds mainMod (_: ''hl.dsp.window.alter_zorder({ mode = "top" })'')
+
+      # switch workspace, and move the window to a workspace
+      ++ workspaceBinds
+      ++ moveToWorkspaceBinds
+
+      # window control
+      ++ directionBinds "${mainMod} + SHIFT" (
+        d: "hl.dsp.window.move({ direction = ${str d.dir} })"
+      )
+      ++ directionBinds "${mainMod} + CTRL" (
+        d:
+        "hl.dsp.window.resize({ x = ${toString d.dx}, y = ${toString d.dy}, relative = true })"
+      )
+      ++ directionBinds "${mainMod} + ALT" (
+        d:
+        "hl.dsp.window.move({ x = ${toString d.dx}, y = ${toString d.dy}, relative = true })"
+      );
+
+      # autostart
+      on = [
+        {
+          _args = [
+            "hyprland.start"
+            (mkLuaInline ''
+              function()
+              ${startupBody}
+              end'')
+          ];
+        }
       ];
-
-      # # binds active in lockscreen
-      # bindl = [
-      #   # laptop brigthness
-      #   ",XF86MonBrightnessUp, exec, brightnessctl set 5%+"
-      #   ",XF86MonBrightnessDown, exec, brightnessctl set 5%-"
-      #   "$mainMod, XF86MonBrightnessUp, exec, brightnessctl set 100%+"
-      #   "$mainMod, XF86MonBrightnessDown, exec, brightnessctl set 100%-"
-      # ];
-
-      # # binds that repeat when held
-      # binde = [
-      #   ",XF86AudioRaiseVolume,exec, pamixer -i 2"
-      #   ",XF86AudioLowerVolume,exec, pamixer -d 2"
-      # ];
-
-      # mouse binding
-      bindm = [
-        "$mainMod, mouse:272, movewindow"
-        "$mainMod, mouse:273, resizewindow"
-      ];
-
-      # windowrule - disabled due to deprecation in current Hyprland
-      # See: https://wiki.hyprland.org/Configuring/Window-Rules/
-      # windowrule = [
-      # ];
-
-      layerrule = [
-        # "dimaround, vicinae"
-        # "dimaround, rofi"
-        # "dimaround, swaync-control-center"
-      ];
-
-      # No gaps when only
-      workspace = [
-        "w[t1], gapsout:0, gapsin:0"
-        "w[tg1], gapsout:0, gapsin:0"
-        "f[1], gapsout:0, gapsin:0"
-
-        # Bind workspace 1 to laptop, rest to external monitor
-        "1, monitor:${laptopMonitor}, default:true"
-        "2, monitor:${externalMonitor}, default:true"
-        "3, monitor:${externalMonitor}"
-        "4, monitor:${externalMonitor}"
-        "5, monitor:${externalMonitor}"
-        "6, monitor:${externalMonitor}"
-        "7, monitor:${externalMonitor}"
-        "8, monitor:${externalMonitor}"
-        "9, monitor:${externalMonitor}"
-        "10, monitor:${externalMonitor}"
-      ];
-
-      monitor = [
-        "eDP-1,preferred,auto,1"
-        ",preferred,auto-center-up,0.8"
-      ];
-
-      xwayland = {
-        force_zero_scaling = true;
-      };
     };
   };
 }

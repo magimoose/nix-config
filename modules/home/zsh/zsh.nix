@@ -119,6 +119,39 @@
       setopt hist_expire_dups_first
       setopt hist_verify
 
+      # Keep mistyped commands out of history, and so out of autosuggestions.
+      # zshaddhistory rejects every line up front; precmd puts it back unless the
+      # command turned out to be a mistake. print -sr skips the hist_ignore_*
+      # options, so the ones we care about are checked by hand here.
+      typeset -g _hist_pending=
+      typeset -g _hist_last=
+
+      zshaddhistory() {
+        _hist_pending=''${1%%$'\n'}
+        return 1
+      }
+
+      _hist_commit_ok() {
+        local ret=$?
+        local cmd=$_hist_pending
+        _hist_pending=
+        # Only drop mistakes: a command that isn't there (127), isn't runnable
+        # (126), or a directory jump that went nowhere -- zoxide's z/zi exit 1
+        # with "no match found" just like a bad cd. Anything that actually ran is
+        # kept, pass or fail, so a failing test run stays recallable.
+        (( ret == 127 || ret == 126 )) && return 0
+        (( ret != 0 )) && [[ ''${''${(z)cmd}[1]} == (cd|pushd|popd|z|zi) ]] && return 0
+        [[ -z ''${cmd//[[:space:]]/} ]] && return 0   # blank line
+        [[ $cmd == [[:space:]]* ]] && return 0        # hist_ignore_space
+        [[ $cmd == "$_hist_last" ]] && return 0       # hist_ignore_dups
+        _hist_last=$cmd
+        print -sr -- "$cmd"
+        fc -AI
+        return 0
+      }
+      # Must run before p10k's precmd, which clobbers $?
+      precmd_functions=(_hist_commit_ok $precmd_functions)
+
       source ~/.p10k.zsh
 
       # Use fd (https://github.com/sharkdp/fd) for listing path candidates.

@@ -34,6 +34,10 @@ in
     package = null;
     portalPackage = null;
 
+    # Hyprland 0.56 reads only ~/.config/hypr/hyprland.lua. It ignores
+    # hyprland.conf, which is what the "hyprlang" config type writes.
+    configType = "lua";
+
     xwayland = {
       enable = true;
       # hidpi = true;

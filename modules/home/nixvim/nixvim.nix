@@ -19,11 +19,13 @@ in
 		./auto-pairs.nix
 		./auto-tag.nix
 		./gitsigns.nix
+		./diffview.nix
 		./surround.nix
 	];
   programs.nixvim = {
     enable = true;
     defaultEditor = true;
+		viAlias = true;
 
 		globals.mapleader = " ";
 		plugins.web-devicons.enable = true;

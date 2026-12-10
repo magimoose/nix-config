@@ -40,5 +40,8 @@
 		zip
 		postman
 		flyctl
+		conda
+		terragrunt
+		tfenv
   ];
 }

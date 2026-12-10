@@ -21,6 +21,7 @@
       allow_remote_control = "socket-only";
       listen_on = "unix:/tmp/kitty-{kitty_pid}";
       confirm_os_window_close = 0;
+      remember_window_size = "no";
       background_opacity = "0.66";
       scrollback_lines = 10000;
       enable_audio_bell = false;
